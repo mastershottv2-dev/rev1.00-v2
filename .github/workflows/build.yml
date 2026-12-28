@@ -85,12 +85,18 @@ jobs:
       - name: Kompilacja Release
         run: cmake --build build --config Release --parallel
 
+      # Pakujemy to, co faktycznie powstalo: szukamy folderu *.vst3 w artefaktach,
+      # zamiast zakladac konkretna nazwe (PRODUCT_NAME z CMakeLists.txt).
       - name: Spakowanie wtyczki do ZIP
         shell: pwsh
         run: |
-          $vst3 = "build/REV100_VST_artefacts/Release/VST3/REV100.vst3"
-          if (-not (Test-Path $vst3)) { throw "Nie znaleziono $vst3" }
-          Compress-Archive -Path $vst3 -DestinationPath "REV100-vst3-windows.zip" -Force
+          Get-ChildItem build -Directory | Select-Object Name
+          $vst3 = Get-ChildItem -Path build -Recurse -Directory -Filter "*.vst3" |
+                  Where-Object { $_.FullName -like "*Release*" } |
+                  Select-Object -First 1
+          if (-not $vst3) { throw "Nie znaleziono zadnego folderu *.vst3 w build/" }
+          Write-Host "Znaleziono: $($vst3.FullName)"
+          Compress-Archive -Path $vst3.FullName -DestinationPath "REV100-vst3-windows.zip" -Force
           Get-ChildItem "REV100-vst3-windows.zip" | Select-Object Name, Length
 
       - name: Artefakt - wtyczka VST3 (zip)
@@ -99,3 +105,4 @@ jobs:
           name: REV100-vst3-windows
           path: REV100-vst3-windows.zip
           if-no-files-found: error
+
