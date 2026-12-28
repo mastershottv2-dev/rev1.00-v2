@@ -23,9 +23,17 @@ public:
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
 private:
-    // ---- ListBoxModel (lista 99 programow) ----
+    // ---- ListBoxModel ----
+    // Lista pokazuje ALBO 99 programow fabrycznych (FACTORY), ALBO presety uzytkownika (USER).
+    enum class ListMode { none, factory, user };
     static constexpr int kListColumns = 4;                       // lista w poziomie
-    int getNumRows() override { return (99 + kListColumns - 1) / kListColumns; }
+    int  listItemCount() const;                                  // ile pozycji w aktywnym widoku
+    int  presetNumberAt (int index) const;                       // index -> numer presetu (1.. lub 100..)
+    int  getNumRows() override
+    {
+        const int n = listItemCount();
+        return n == 0 ? 1 : (n + kListColumns - 1) / kListColumns;   // 1 wiersz = komunikat "brak presetow"
+    }
     void paintListBoxItem (int row, juce::Graphics&, int width, int height, bool selected) override;
     void listBoxItemClicked (int row, const juce::MouseEvent&) override;
     void timerCallback() override;
@@ -39,7 +47,7 @@ private:
         juce::Image powerOn, powerOff;
         juce::Image screenFrame, screenGlass, screenGlare, screenGlow;
         juce::Image legend, band, strip, wordmark, plate;
-        juce::Image digit[10], digitDash;
+        juce::Image digit[10], digitDash, digitU;   // digitU = litera "U" (7-seg) dla presetow uzytkownika
         void load();
     } look;
 
@@ -54,7 +62,7 @@ private:
     juce::String dragId, hoverId, pressedId;
     float dragStartValue = 0.0f;
     int   dragStartY = 0;
-    bool  listOpen = true;
+    ListMode listMode = ListMode::factory;      // ktora lista jest otwarta (domyslnie fabryczne)
 
     // ---- pomocnicze ----
     REV100AudioProcessor& proc;
@@ -65,12 +73,20 @@ private:
     juce::String presetName (int number) const;
     void step (int delta);
     void setPreset (int number);
-    void savePresetDialog();
+    void selectCurrentRow();                              // zaznaczenie wiersza biezacego presetu
+    void setListMode (ListMode mode);                     // FACTORY / USER / brak
+    void saveUserPresetFromKnobs();                       // STORE / + SAVE PRESET (zapis presetu uzytkownika)
+    void savePresetDialog();                              // okno zmiany nazwy presetu uzytkownika
     void paintPanel (juce::Graphics&, bool design);
     void paintDock (juce::Graphics&);
     void drawText (juce::Graphics&, const juce::String&, juce::Rectangle<float>,
                    float size, juce::Colour, juce::Justification = juce::Justification::centred,
                    bool bold = false, float tracking = 0.0f);
+
+    // strzalki i trojkaty rysowane WEWKTROROWO (Path) - nie zaleza od czcionki ani UTF-8.
+    // Powod: u8"\u25BC" w czcionce systemowej wychodzilo jako "krzaczki" (â–¼).
+    static void drawTriangle (juce::Graphics&, juce::Rectangle<float> area, int direction,
+                              juce::Colour);   // 0=gora 1=dol 2=lewo 3=prawo
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (REV100AudioProcessorEditor)
 };

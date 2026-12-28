@@ -38,14 +38,14 @@ namespace
     // — taka sama odleglosc od skali po lewej i po prawej
     constexpr float kValueY   = 103.0f;
     constexpr float kCaptionY = 121.0f;   // INPUT LEVEL, MIX BALANCE (nizej, nad pasem)
-    constexpr float kBtnLabelY = 102.0f;  // PROGRAM pod strzalkami
     constexpr float kKnobTop  = 28.0f;    // DELAY / DECAY / LEVEL nad galkami
 
     // dok (lista programow)
-    const juce::Rectangle<float> kDockLista {  26.0f, 176.0f,  96.0f, 30.0f };
-    const juce::Rectangle<float> kDockSave  { 130.0f, 176.0f, 110.0f, 30.0f };
+    const juce::Rectangle<float> kDockFactory{  26.0f, 176.0f,  96.0f, 30.0f };   // FACTORY - lista fabrycznych
+    const juce::Rectangle<float> kDockUser  { 130.0f, 176.0f, 110.0f, 30.0f };   // USER    - lista uzytkownika
     const juce::Rectangle<float> kDockName  { 271.0f, 176.0f, 274.0f, 30.0f };
     const juce::Rectangle<float> kDockArrows{ 560.0f, 176.0f,  64.0f, 30.0f };
+    const juce::Rectangle<float> kDockSave  { 656.0f, 176.0f, 110.0f, 30.0f };   // + SAVE PRESET (odsuniety od strzalek)
 
     const juce::Colour kInk      (0xffdfe3f2);
     const juce::Colour kInkDim   (0xff9aa1bd);
@@ -118,6 +118,7 @@ void REV100AudioProcessorEditor::Look::load()
     digit[8] = img (BinaryData::digit_8_png, BinaryData::digit_8_pngSize);
     digit[9] = img (BinaryData::digit_9_png, BinaryData::digit_9_pngSize);
     digitDash = img (BinaryData::digit_dash_png, BinaryData::digit_dash_pngSize);
+    digitU    = img (BinaryData::digit_u_png,    BinaryData::digit_u_pngSize);
 }
 
 //==============================================================================
@@ -133,7 +134,7 @@ REV100AudioProcessorEditor::REV100AudioProcessorEditor (REV100AudioProcessor& p)
     list.setColour (juce::ListBox::backgroundColourId, kBoxBg);
     list.setColour (juce::ListBox::outlineColourId,    kBoxLine);
     list.setOutlineThickness (0);          // ramke rysuje paintDock (wieksza, rowno od gory i dolu)
-    list.selectRow ((proc.getCurrentPreset() - 1) / kListColumns);
+    selectCurrentRow();
 
     setResizable (true, true);
     setResizeLimits (700, 266, 1600, 608);
@@ -170,8 +171,10 @@ void REV100AudioProcessorEditor::layoutHits()
     add (kReset,  "reset");
     add (kPower,  "power");
 
-    add (kDockLista, "lista");
-    add (kDockSave,   "save");
+    add (kDockFactory, "factory");
+    add (kDockUser,    "user");
+    add (kDockName,    "name");
+    add (kDockSave,    "save");
     add (kDockArrows.withTrimmedRight (32.0f), "prev");
     add (kDockArrows.withTrimmedLeft (32.0f),  "next");
 }
@@ -241,23 +244,33 @@ void REV100AudioProcessorEditor::paintPanel (juce::Graphics& g, bool)
     g.drawImage (look.screenGlass, kGlass);
 
     const int number = proc.getCurrentPreset();
-    const auto digits = juce::String (number).paddedLeft ('0', 2);
-    const float digitW = 42.0f * kDispSc, digitH = 60.0f * kDispSc;   // sprite z marginesem poswiaty
-    const float coreW = 30.0f * kDispSc, gap = 8.0f * kDispSc;
-    const float x0 = kGlass.getX() + (kGlass.getWidth() - (coreW * 2.0f + gap)) * 0.5f - 6.0f * kDispSc;
-    const float y0 = kGlass.getY() + (kGlass.getHeight() - 48.0f * kDispSc) * 0.5f - 6.0f * kDispSc;
+    // fabryczne 1..99 -> "01".."99"
+    // presety uzytkownika -> "U" + numer: "U3", "U12", "U22" ...
+    // (przy 3 znakach cyfry sa zmniejszone, zeby zmiescily sie w szkle 82 px)
+    const juce::String digits = number > 99
+                                  ? juce::String ("U") + juce::String (number - 99)
+                                  : juce::String (number).paddedLeft ('0', 2);
 
-    for (int i = 0; i < 2; ++i)                       // widmo (zgaszone 8)
+    const int   count = digits.length();
+    const float k     = count > 2 ? 0.72f : 1.0f;        // 3 znaki -> mniejsze cyfry
+    const float digitW = 42.0f * kDispSc * k, digitH = 60.0f * kDispSc * k;   // sprite z marginesem poswiaty
+    const float coreW = 30.0f * kDispSc * k, gap = 8.0f * kDispSc * k;
+    const float totalW = count * coreW + (count - 1) * gap;
+    const float x0 = kGlass.getCentreX() - totalW * 0.5f - 6.0f * kDispSc * k;
+    const float y0 = kGlass.getY() + (kGlass.getHeight() - 48.0f * kDispSc * k) * 0.5f - 6.0f * kDispSc * k;
+
+    for (int i = 0; i < count; ++i)                   // widmo (zgaszone 8)
     {
         g.setOpacity (0.28f);
         g.drawImage (look.digit[8], { x0 + i * (coreW + gap), y0, digitW, digitH });
     }
     g.setOpacity (1.0f);
 
-    for (int i = 0; i < 2; ++i)                       // wlasciwe cyfry
+    for (int i = 0; i < count; ++i)                   // wlasciwe znaki
     {
         const auto ch = digits[i];
-        const auto& image = (ch >= '0' && ch <= '9') ? look.digit[ch - '0'] : look.digitDash;
+        const auto& image = (ch >= '0' && ch <= '9') ? look.digit[ch - '0']
+                          : (ch == 'U' ? look.digitU : look.digitDash);
         g.drawImage (image, { x0 + i * (coreW + gap), y0, digitW, digitH });
     }
 
@@ -366,8 +379,10 @@ void REV100AudioProcessorEditor::paintPanel (juce::Graphics& g, bool)
     drawText (g, "STORE", kStore, 7.6f, kInk, juce::Justification::centred, true, 0.10f);
     drawText (g, "RESET", kReset, 7.6f, kInk, juce::Justification::centred, true, 0.10f);
 
-    // PROGRAM — dokladnie pod para strzalek
-    centred ("PROGRAM", kPgmUp.getCentreX(), kBtnLabelY, 60.0f, 7.6f, kInk, true, 0.08f);
+    // PROGRAM — dokladnie pod para strzalek, w JEDNEJ LINII z MIN/MAX
+    // (ten sam prostokat i wyrownanie co MIN/MAX, +2 px bo mniejsza i poglebiona czcionka)
+    drawText (g, "PROGRAM", { kPgmUp.getCentreX() - 30.0f, kValueY + 2.0f, 60.0f, 11.0f },
+              7.6f, kInk, juce::Justification::centred, true, 0.08f);
 
     // --- POWER (wiekszy przycisk, podpis wycentrowany pod nim)
     const juce::Rectangle<float> kPowerLed (kPower.getCentreX() - 6.0f, kPower.getY() - 14.0f, 12.0f, 12.0f);
@@ -381,9 +396,8 @@ void REV100AudioProcessorEditor::paintPanel (juce::Graphics& g, bool)
     g.drawImage (look.band, kBand);
     drawText (g, "INT", kBand.withTrimmedLeft (22.0f), 10.2f, juce::Colour (0xffeef1ff),
               juce::Justification::centredLeft, true, 0.12f);
-    // trojkat osobno i 1.5 px wyzej — na rowni z literami
-    drawText (g, u8"\u25B2", kBand.withTrimmedLeft (45.0f).translated (0.0f, -1.5f), 10.2f,
-              juce::Colour (0xffeef1ff), juce::Justification::centredLeft, true, 0.0f);
+    // trojkat rysowany wektorowo (zadnych znakow Unicode - patrz drawTriangle)
+    drawTriangle (g, { 341.0f, 140.0f, 7.5f, 7.5f }, 0, juce::Colour (0xffeef1ff));   // INT ▲
     drawText (g, u8"PROGRAM SELECT", kBand, 10.2f, juce::Colour (0xffeef1ff),
               juce::Justification::centred, true, 0.22f);
     drawText (g, u8"BYPASS", kBand.withTrimmedRight (26.0f), 10.2f, juce::Colour (0xffeef1ff),
@@ -414,8 +428,11 @@ void REV100AudioProcessorEditor::paintDock (juce::Graphics& g)
 
     // ramka listy presetow — wieksza niz obszar wierszy, zeby odstep u gory = odstepowi u dolu
     // kolor jak wczesniej (przygaszony #3b4763), rysowana sciezka = z antyaliasingiem
-    g.setColour (kBoxLine);
-    aaStroke ({ 26.5f, 214.5f, 955.0f, 159.0f }, 1.0f);
+    if (listMode != ListMode::none)
+    {
+        g.setColour (kBoxLine);
+        aaStroke ({ 26.5f, 214.5f, 955.0f, 159.0f }, 1.0f);
+    }
 
     auto box = [&g] (juce::Rectangle<float> r)
     {
@@ -427,27 +444,37 @@ void REV100AudioProcessorEditor::paintDock (juce::Graphics& g)
 
     // LISTA 99 — niebieska ramka, delikatny gradient w pionie
     g.setGradientFill (juce::ColourGradient (
-        listOpen ? juce::Colour (0xff26356a) : juce::Colour (0xff1b2340),
-        kDockLista.getX(), kDockLista.getY(),
-        listOpen ? juce::Colour (0xff141c33) : juce::Colour (0xff10141f),
-        kDockLista.getX(), kDockLista.getBottom(), false));
-    g.fillRoundedRectangle (kDockLista, 5.0f);
+        listMode == ListMode::factory ? juce::Colour (0xff26356a) : juce::Colour (0xff1b2340),
+        kDockFactory.getX(), kDockFactory.getY(),
+        listMode == ListMode::factory ? juce::Colour (0xff141c33) : juce::Colour (0xff10141f),
+        kDockFactory.getX(), kDockFactory.getBottom(), false));
+    g.fillRoundedRectangle (kDockFactory, 5.0f);
     g.setColour (kBlue);
-    g.drawRoundedRectangle (kDockLista, 5.0f, 1.2f);
-    drawText (g, u8"LISTA 99", kDockLista, 10.2f, kInk, juce::Justification::centred, true, 0.12f);
+    g.drawRoundedRectangle (kDockFactory, 5.0f, 1.2f);
+    drawText (g, u8"FACTORY", kDockFactory, 10.2f, kInk, juce::Justification::centred, true, 0.12f);
+    if (listMode == ListMode::factory)
+    {
+        g.setColour (kAccent.withAlpha (0.35f));
+        g.drawRoundedRectangle (kDockFactory.reduced (1.0f), 5.0f, 1.0f);
+    }
 
-    // + SAVE PRESET — zielona ramka, delikatny gradient w pionie
+    // USER — zielona ramka (jak dawniej SAVE PRESET): lista presetow uzytkownika
     g.setGradientFill (juce::ColourGradient (
-        juce::Colour (0xff22304a), kDockSave.getX(), kDockSave.getY(),
-        juce::Colour (0xff121823), kDockSave.getX(), kDockSave.getBottom(), false));
-    g.fillRoundedRectangle (kDockSave, 5.0f);
+        juce::Colour (0xff22304a), kDockUser.getX(), kDockUser.getY(),
+        juce::Colour (0xff121823), kDockUser.getX(), kDockUser.getBottom(), false));
+    g.fillRoundedRectangle (kDockUser, 5.0f);
     g.setColour (juce::Colour (0xff6ab66e));
-    g.drawRoundedRectangle (kDockSave, 5.0f, 1.2f);
-    drawText (g, u8"+ SAVE PRESET", kDockSave, 10.2f, juce::Colour (0xffedf2ee),
+    g.drawRoundedRectangle (kDockUser, 5.0f, 1.2f);
+    drawText (g, u8"USER", kDockUser, 10.2f, juce::Colour (0xffedf2ee),
               juce::Justification::centred, true, 0.10f);
+    if (listMode == ListMode::user)           // podswietlenie aktywnego widoku
+    {
+        g.setColour (juce::Colour (0xff9fe0a4).withAlpha (0.35f));
+        g.drawRoundedRectangle (kDockUser.reduced (1.0f), 5.0f, 1.0f);
+    }
 
     box (kDockName);
-    drawText (g, juce::String (proc.getCurrentPreset()).paddedLeft ('0', 2),
+    drawText (g, REV100AudioProcessor::presetLabel (proc.getCurrentPreset()),
               kDockName.withTrimmedLeft (14.0f), 13.5f, kInk, juce::Justification::centredLeft, true, 0.14f);
     drawText (g, currentPresetName(), kDockName.withTrimmedLeft (52.0f).withTrimmedRight (10.0f),
               12.5f, juce::Colour (0xffc9cfee), juce::Justification::centredLeft, false, 0.12f);
@@ -455,21 +482,23 @@ void REV100AudioProcessorEditor::paintDock (juce::Graphics& g)
     box (kDockArrows);
     g.setColour (kBoxLine);
     aaFill ({ kDockArrows.getX() + 31.0f, kDockArrows.getY() + 8.0f, 1.0f, kDockArrows.getHeight() - 16.0f });
-    drawText (g, u8"\u25C0", kDockArrows.withWidth (31.0f), 10.2f, kInk, juce::Justification::centred);
-    drawText (g, u8"\u25B6", kDockArrows.withTrimmedLeft (32.0f), 10.2f, kInk, juce::Justification::centred);
+    drawTriangle (g, kDockArrows.withWidth (31.0f), 2, kInk);
+    drawTriangle (g, kDockArrows.withTrimmedLeft (32.0f), 3, kInk);
 
-    if (proc.storeArmed.load())
-        drawText (g, u8"Kliknij STORE ponownie, aby zapisa\u0107", { 271.0f, 212.0f, 500.0f, 14.0f },
-                  8.0f, kAccent, juce::Justification::centredLeft);
+    // + SAVE PRESET — zapisuje ustawienia galk jako preset UZYTKOWNIKA (niebieski)
+    g.setGradientFill (juce::ColourGradient (
+        juce::Colour (0xff1d3557), kDockSave.getX(), kDockSave.getY(),
+        juce::Colour (0xff101a2b), kDockSave.getX(), kDockSave.getBottom(), false));
+    g.fillRoundedRectangle (kDockSave, 5.0f);
+    g.setColour (kBlue);
+    g.drawRoundedRectangle (kDockSave, 5.0f, 1.2f);
+    drawText (g, u8"+ SAVE PRESET", kDockSave, 10.2f, kInk, juce::Justification::centred, true, 0.10f);
 }
 
 //==============================================================================
 juce::String REV100AudioProcessorEditor::presetName (int number) const
 {
-    const auto user = proc.apvts.state.getProperty ("userName" + juce::String (number)).toString();
-    if (user.isNotEmpty())
-        return user.toUpperCase();
-    return juce::String (proc.getEffectivePreset (number).name).toUpperCase();
+    return proc.getPresetDisplayName (number);      // fabryczna nazwa / userName / preset uzytkownika
 }
 
 juce::String REV100AudioProcessorEditor::currentPresetName() const
@@ -479,11 +508,62 @@ juce::String REV100AudioProcessorEditor::currentPresetName() const
 
 void REV100AudioProcessorEditor::setPreset (int number)
 {
-    while (number > 99) number -= 99;
-    while (number < 1)  number += 99;
+    const int total = proc.getTotalPresets();
+    while (number > total) number -= total;
+    while (number < 1)     number += total;
+
     proc.setCurrentPreset (number);
-    proc.storeArmed.store (false);
-    list.selectRow ((number - 1) / kListColumns);
+    list.updateContent();
+    selectCurrentRow();
+    list.repaint();
+    repaint();
+}
+
+// zaznacza wiersz biezacego presetu w aktywnym widoku (jesli widok go zawiera)
+void REV100AudioProcessorEditor::selectCurrentRow()
+{
+    const int cur = proc.getCurrentPreset();
+
+    if (listMode == ListMode::factory && cur <= 99)
+        list.selectRow ((cur - 1) / kListColumns);
+    else if (listMode == ListMode::user && cur > 99)
+        list.selectRow ((cur - 100) / kListColumns);
+    else
+        list.deselectAllRows();
+}
+
+// przelaczanie widoku listy: FACTORY (1..99) / USER (U1..U99) / brak
+void REV100AudioProcessorEditor::setListMode (ListMode mode)
+{
+    listMode = mode;
+    list.updateContent();
+    selectCurrentRow();
+    list.setVisible (mode != ListMode::none);
+    layoutHits();
+    resized();
+    list.repaint();
+    repaint();
+}
+
+// STORE oraz + SAVE PRESET: zapisuje ustawienia galk jako preset UZYTKOWNIKA.
+// Presety fabryczne pozostaja nietkniete - zapis zawsze trafia do slotu U..
+void REV100AudioProcessorEditor::saveUserPresetFromKnobs()
+{
+    const int number = proc.saveUserPreset();
+
+    if (number == 0)
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon,
+            juce::String::fromUTF8 (u8"Limit presetów"),
+            juce::String::fromUTF8 (u8"Można dodać maksymalnie 99 presetów użytkownika (U1-U99)."));
+        return;
+    }
+
+    if (listMode == ListMode::none)      // pokaz nowy preset na liscie uzytkownika
+        setListMode (ListMode::user);
+
+    list.updateContent();
+    selectCurrentRow();
     list.repaint();
     repaint();
 }
@@ -512,34 +592,30 @@ void REV100AudioProcessorEditor::mouseDown (const juce::MouseEvent& e)
     }
     else if (id == "store")
     {
-        if (! proc.storeArmed.load())
-        {
-            proc.storeArmed.store (true);
-        }
-        else
-        {
-            proc.savePresetToCurrentSlot();
-            proc.storeArmed.store (false);
-        }
-        repaint();
+        saveUserPresetFromKnobs();          // STORE robi to samo co + SAVE PRESET
     }
     else if (id == "reset")
     {
-        proc.resetPresetToFactory (proc.getCurrentPreset());
-        proc.storeArmed.store (false);
-        repaint();
-    }
-    else if (id == "lista")
-    {
-        listOpen = ! listOpen;
-        list.setVisible (listOpen);
-        layoutHits();
-        resized();
+        proc.resetPreset (proc.getCurrentPreset());   // wartosci zapisane w presecie
+        list.updateContent();
+        list.repaint();
         repaint();
     }
     else if (id == "save")
     {
-        savePresetDialog();
+        saveUserPresetFromKnobs();          // + SAVE PRESET (nowa pozycja w doku)
+    }
+    else if (id == "factory")
+    {
+        setListMode (listMode == ListMode::factory ? ListMode::none : ListMode::factory);
+    }
+    else if (id == "user")
+    {
+        setListMode (listMode == ListMode::user ? ListMode::none : ListMode::user);
+    }
+    else if (id == "name")
+    {
+        savePresetDialog();                 // zmiana nazwy (tylko presety uzytkownika)
     }
     else if (paramIdFor (id) != nullptr)
     {
@@ -608,35 +684,58 @@ void REV100AudioProcessorEditor::mouseWheelMove (const juce::MouseEvent& e,
 }
 
 //==============================================================================
+// Zmiana NAZWY presetu uzytkownika. Presety fabryczne (1..99) sa tylko do odczytu,
+// wiec dla nich okno tylko informuje o tym, ze nie mozna ich nadpisac.
 void REV100AudioProcessorEditor::savePresetDialog()
 {
-    auto* aw = new juce::AlertWindow (juce::String::fromUTF8 (u8"Zapisz preset"),
-                                      juce::String::fromUTF8 (u8"Podaj nazw\u0119 presetu:"),
+    const int n = proc.getCurrentPreset();
+
+    if (n <= 99)
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon,
+            juce::String::fromUTF8 (u8"Preset fabryczny"),
+            juce::String::fromUTF8 (u8"Presety fabryczne są tylko do odczytu.\n"
+                                        u8"Aby zapisać własne ustawienia, użyj + SAVE PRESET — "
+                                        u8"powstanie preset użytkownika (U1, U2, ...)."));
+        return;
+    }
+
+    auto* aw = new juce::AlertWindow (juce::String::fromUTF8 (u8"Nazwa presetu użytkownika"),
+                                      juce::String::fromUTF8 (u8"Podaj nazwę presetu:"),
                                       juce::MessageBoxIconType::NoIcon);
-    aw->addTextEditor ("name", currentPresetName().toLowerCase(), juce::String::fromUTF8 (u8"Nazwa"));
+    aw->addTextEditor ("name", proc.getUserPresetName (n).toLowerCase(), juce::String::fromUTF8 (u8"Nazwa"));
     aw->addButton (juce::String::fromUTF8 (u8"Zapisz"), 1, juce::KeyPress (juce::KeyPress::returnKey));
     aw->addButton (juce::String::fromUTF8 (u8"Anuluj"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
 
     aw->enterModalState (true,
-        juce::ModalCallbackFunction::create ([this, aw] (int result)
+        juce::ModalCallbackFunction::create ([this, aw, n] (int result)
         {
-            if (result == 1)
-            {
-                const auto name = aw->getTextEditorContents ("name").trim().toUpperCase();
-                const int n = proc.getCurrentPreset();
+            if (result != 1) return;
 
-                if (name.isNotEmpty())
-                    proc.apvts.state.setProperty ("userName" + juce::String (n), name, nullptr);
+            const auto name = aw->getTextEditorContents ("name").trim();
+            if (name.isNotEmpty())
+                proc.renameUserPreset (n, name);
 
-                proc.savePresetToCurrentSlot();
-                proc.storeArmed.store (false);
-                list.repaint();
-                repaint();
-            }
+            list.updateContent();
+            selectCurrentRow();
+            list.repaint();
+            repaint();
         }), true);
 }
 
 //==============================================================================
+// ile pozycji ma aktywny widok listy
+int REV100AudioProcessorEditor::listItemCount() const
+{
+    return listMode == ListMode::user ? proc.getNumUserPresets() : 99;
+}
+
+// index na liscie -> numer presetu (FACTORY: 1..99, USER: 100.. )
+int REV100AudioProcessorEditor::presetNumberAt (int index) const
+{
+    return listMode == ListMode::user ? 99 + index + 1 : index + 1;
+}
+
 void REV100AudioProcessorEditor::paintListBoxItem (int row, juce::Graphics& g,
                                                    int width, int height, bool selected)
 {
@@ -645,11 +744,23 @@ void REV100AudioProcessorEditor::paintListBoxItem (int row, juce::Graphics& g,
 
     g.fillAll (juce::Colour (0xff0d0f14));
 
+    const int count = listItemCount();
+
+    if (count == 0)         // lista presetow uzytkownika jest jeszcze pusta
+    {
+        g.setColour (juce::Colour (0xff9aa1bd));
+        g.setFont (juce::Font (juce::FontOptions (11.0f)).withExtraKerningFactor (0.08f));
+        g.drawText (juce::String::fromUTF8 (u8"BRAK PRESETÓW UŻYTKOWNIKA — KLIKNIJ  + SAVE PRESET"),
+                    juce::Rectangle<int> (0, 0, width, height), juce::Justification::centred, false);
+        return;
+    }
+
     for (int c = 0; c < kListColumns; ++c)
     {
-        const int number = row * kListColumns + c + 1;
-        if (number > 99)
+        if (row * kListColumns + c >= count)
             break;
+
+        const int number = presetNumberAt (row * kListColumns + c);
 
         const juce::Rectangle<float> cell ((float) c * cellW, 0.0f, cellW, (float) height);
         const bool isCurrent = (number == proc.getCurrentPreset());
@@ -679,18 +790,13 @@ void REV100AudioProcessorEditor::paintListBoxItem (int row, juce::Graphics& g,
 
         g.setFont (juce::Font (juce::FontOptions (11.0f)).withExtraKerningFactor (0.04f));
         g.setColour (isCurrent ? juce::Colour (0xffeef1ff) : juce::Colour (0xffc2c8de));
-        g.drawText (juce::String (number).paddedLeft ('0', 2),
+        g.drawText (REV100AudioProcessor::presetLabel (number),   // "07" lub "U1"
                     cell.withWidth (30.0f).withTrimmedLeft (10.0f),
                     juce::Justification::centredLeft, false);
         g.drawText (presetName (number),
                     cell.withTrimmedLeft (34.0f).withTrimmedRight (12.0f),
                     juce::Justification::centredLeft, false);
 
-        if (proc.isEdited (number))
-        {
-            g.setColour (kAccent);
-            g.fillEllipse (cell.getRight() - 12.0f, (float) height * 0.5f - 2.0f, 4.0f, 4.0f);
-        }
     }
 }
 
@@ -699,17 +805,41 @@ void REV100AudioProcessorEditor::listBoxItemClicked (int row, const juce::MouseE
     // klik w konkretna kolumne wybiera program z tego wiersza
     const float cellW = (float) juce::jmax (1, list.getVisibleContentWidth()) / (float) kListColumns;
     const int col = juce::jlimit (0, kListColumns - 1, (int) ((float) e.x / juce::jmax (1.0f, cellW)));
-    const int number = row * kListColumns + col + 1;
+    const int index = row * kListColumns + col;
 
-    if (number <= 99)
-        setPreset (number);
+    if (index < listItemCount())
+        setPreset (presetNumberAt (index));
 }
 
 void REV100AudioProcessorEditor::timerCallback()
 {
-    if (listOpen)
+    if (listMode != ListMode::none)
         list.repaint();
     repaint();
+}
+
+//==============================================================================
+// Trojkaty (strzalki) rysowane wektorowo. Wczesniej byly to znaki Unicode
+// (u8"\u25C0"), ktore w czcionce systemowej wychodzily jako "krzaczki".
+void REV100AudioProcessorEditor::drawTriangle (juce::Graphics& g, juce::Rectangle<float> area,
+                                               int direction, juce::Colour colour)
+{
+    const auto c = area.getCentre();
+    const float w = area.getWidth()  * 0.5f;
+    const float h = area.getHeight() * 0.5f;
+
+    juce::Path p;
+
+    switch (direction)
+    {
+        case 0:  p.addTriangle (c.x, c.y - h, c.x - w, c.y + h, c.x + w, c.y + h); break; // gora
+        case 1:  p.addTriangle (c.x, c.y + h, c.x - w, c.y - h, c.x + w, c.y - h); break; // dol
+        case 2:  p.addTriangle (c.x - w, c.y, c.x + w, c.y - h, c.x + w, c.y + h); break; // lewo
+        default: p.addTriangle (c.x + w, c.y, c.x - w, c.y - h, c.x - w, c.y + h); break; // prawo
+    }
+
+    g.setColour (colour);
+    g.fillPath (p);          // fillPath jest antyaliasowany
 }
 
 //==============================================================================

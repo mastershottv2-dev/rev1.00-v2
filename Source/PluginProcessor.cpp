@@ -24,12 +24,14 @@ REV100AudioProcessor::~REV100AudioProcessor() {
 juce::AudioProcessorValueTreeState::ParameterLayout REV100AudioProcessor::createParameterLayout() {
     using namespace juce;
     std::vector<std::unique_ptr<RangedAudioParameter>> params;
-    params.push_back(std::make_unique<AudioParameterFloat>(ParameterID("inputLevel",1), "INPUT LEVEL", 0.f, 1.f, 0.8f));
-    params.push_back(std::make_unique<AudioParameterFloat>(ParameterID("mixBalance",1), "MIX BALANCE", 0.f, 1.f, 0.35f));
+    // wartosci startowe: INPUT LEVEL na maksa, MIX BALANCE 25% (DRY/WET)
+    params.push_back(std::make_unique<AudioParameterFloat>(ParameterID("inputLevel",1), "INPUT LEVEL", 0.f, 1.f, 1.0f));
+    params.push_back(std::make_unique<AudioParameterFloat>(ParameterID("mixBalance",1), "MIX BALANCE", 0.f, 1.f, 0.25f));
     params.push_back(std::make_unique<AudioParameterFloat>(ParameterID("delayParam",1), "DELAY", 0.f, 1.f, 0.5f));
     params.push_back(std::make_unique<AudioParameterFloat>(ParameterID("decayParam",1), "DECAY", 0.f, 1.f, 0.55f));
     params.push_back(std::make_unique<AudioParameterFloat>(ParameterID("levelParam",1), "LEVEL", 0.f, 1.f, 0.65f));
-    params.push_back(std::make_unique<AudioParameterInt>(ParameterID("presetNumber",1), "PROGRAM", 1, 99, 88));
+    // 1..99 = programy fabryczne, 100..198 = presety uzytkownika (U1..U99)
+    params.push_back(std::make_unique<AudioParameterInt>(ParameterID("presetNumber",1), "PROGRAM", 1, kMaxPreset, 1));
     params.push_back(std::make_unique<AudioParameterBool>(ParameterID("bypass",1), "BYPASS", false));
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
     for (auto& prm : params) layout.add (std::move (prm));
@@ -37,14 +39,64 @@ juce::AudioProcessorValueTreeState::ParameterLayout REV100AudioProcessor::create
 }
 
 // ---------------------------------------------------------------- presety
+
+// skrot trybu dokladnie jak w legendzie na panelu
+juce::String REV100AudioProcessor::categoryTag (int factoryNumber) {
+    const int n = juce::jlimit(1, 99, factoryNumber);
+    if (n <= 20) return "REVERB";
+    if (n <= 40) return "STEREO REV";
+    if (n <= 50) return "GATE REV";
+    if (n <= 60) return "DELAY";
+    if (n <= 70) return "DLY/REV";
+    return "MOD/REV";
+}
+
+// domyslna nazwa przy zapisie: "USER <TRYB>" (np. USER DLY/REV)
+juce::String REV100AudioProcessor::defaultUserName (int factoryNumber) {
+    return "USER " + categoryTag (factoryNumber);
+}
+
+juce::String REV100AudioProcessor::presetLabel(int number) {
+    if (number > 99) return "U" + juce::String(number - 99);
+    return juce::String(juce::jlimit(1, 99, number)).paddedLeft('0', 2);
+}
+
+juce::String REV100AudioProcessor::getUserPresetName(int number) const {
+    const int idx = number - 100;
+    if (idx < 0 || idx >= (int) userPresets.size()) return {};
+    return userPresets[(size_t) idx].name;
+}
+
+juce::String REV100AudioProcessor::getPresetDisplayName(int number) const {
+    if (isUserPreset(number))
+        return getUserPresetName(number).toUpperCase();
+
+    const auto user = apvts.state.getProperty("userName" + juce::String(number)).toString();
+    if (user.isNotEmpty()) return user.toUpperCase();
+
+    if (number < 1 || number > 99) return {};
+    return juce::String(kRev100Presets[(size_t) number - 1].name).toUpperCase();
+}
+
 Rev100Preset REV100AudioProcessor::getEffectivePreset(int n) const {
-    auto p = kRev100Presets[(size_t)juce::jlimit(1,99,n)-1];
-    if (edited[(size_t)n-1].edited) {
-        p.delayParam = edited[(size_t)n-1].delayParam;
-        p.decayParam = edited[(size_t)n-1].decayParam;
-        p.levelParam = edited[(size_t)n-1].levelParam;
+    // preset uzytkownika: baza = program fabryczny, z ktorego go zapisano (tryb!),
+    // a wartosci galk z zapisanego slotu
+    if (isUserPreset(n)) {
+        const int idx = n - 100;
+        const int baseNo = (idx >= 0 && idx < (int) userPresets.size())
+                             ? userPresets[(size_t) idx].base : 1;
+        Rev100Preset p = kRev100Presets[(size_t) juce::jlimit(1, 99, baseNo) - 1];
+        if (idx >= 0 && idx < (int) userPresets.size()) {
+            p.number = n;
+            p.delayParam = userPresets[(size_t) idx].delayParam;
+            p.decayParam = userPresets[(size_t) idx].decayParam;
+            p.levelParam = userPresets[(size_t) idx].levelParam;
+        }
+        return p;
     }
-    return p;
+
+    // presety fabryczne sa TYLKO DO ODCZYTU - zawsze wracaja ze swoich wartosci z Presets.h
+    return kRev100Presets[(size_t) juce::jlimit(1,99,n)-1];
 }
 
 void REV100AudioProcessor::setBypassed(bool b) {
@@ -70,7 +122,7 @@ void REV100AudioProcessor::updatePresetKnobs(int n) {
 }
 
 void REV100AudioProcessor::setCurrentPreset(int n) {
-    n = juce::jlimit(1, 99, n);
+    n = juce::jlimit(1, getTotalPresets(), n);
     currentPreset = n;
 
     updatingPreset = true;
@@ -86,7 +138,7 @@ void REV100AudioProcessor::setCurrentPreset(int n) {
 void REV100AudioProcessor::parameterChanged(const juce::String& parameterID, float newValue) {
     if (updatingPreset || parameterID != "presetNumber") return;
 
-    const int n = juce::jlimit(1, 99, juce::roundToInt(newValue));
+    const int n = juce::jlimit(1, getTotalPresets(), juce::roundToInt(newValue));
     if (n == currentPreset) return;
 
     currentPreset = n;
@@ -96,24 +148,70 @@ void REV100AudioProcessor::parameterChanged(const juce::String& parameterID, flo
     requestedPreset.store(n); // audio thread zaladuje preset w nastepnym bloku
 }
 
-void REV100AudioProcessor::savePresetToCurrentSlot() {
-    auto* d = apvts.getRawParameterValue("delayParam");
-    auto* c = apvts.getRawParameterValue("decayParam");
-    auto* l = apvts.getRawParameterValue("levelParam");
-    edited[(size_t)currentPreset-1].edited = true;
-    edited[(size_t)currentPreset-1].delayParam = d ? d->load() : 0.3f;
-    edited[(size_t)currentPreset-1].decayParam = c ? c->load() : 0.5f;
-    edited[(size_t)currentPreset-1].levelParam = l ? l->load() : 0.6f;
-    storeArmed.store(false);
+// STORE / + SAVE PRESET: zapisuje USTAWIENIA GALEK jako preset UZYTKOWNIKA.
+// Presety fabryczne (1..99) NIGDY nie sa nadpisywane:
+//  - gdy biezacy preset jest uzytkownika (U1..U99) -> aktualizuje TEN slot,
+//  - gdy biezacy preset jest fabryczny            -> tworzy nowy slot z nazwa "USER <TRYB>"
+//    (np. USER DLY/REV) i zapamietuje tryb, z ktorego zapisano.
+// Zwraca numer slotu (0 = limit 99 osiagniety).
+int REV100AudioProcessor::saveUserPreset() {
+    auto val = [this] (const char* id, float def) {
+        auto* v = apvts.getRawParameterValue(id);
+        return v ? v->load() : def;
+    };
+    const float dv = val("delayParam", 0.3f);
+    const float cv = val("decayParam", 0.5f);
+    const float lv = val("levelParam", 0.6f);
+
+    if (isUserPreset(currentPreset)) {
+        const int idx = currentPreset - 100;
+        if (idx >= 0 && idx < (int) userPresets.size()) {
+            userPresets[(size_t) idx].delayParam = dv;
+            userPresets[(size_t) idx].decayParam = cv;
+            userPresets[(size_t) idx].levelParam = lv;
+            requestedPreset.store(currentPreset);
+            return currentPreset;
+        }
+    }
+
+    if ((int) userPresets.size() >= kMaxUserPresets)
+        return 0;                        // limit U1..U99 osiagniety
+
+    UserPreset up;                       // nowy slot z biezacymi ustawieniami galk
+    up.base = currentPreset;             // tryb = program fabryczny, z ktorego zapisujemy
+    up.name = defaultUserName (up.base); // np. "USER DLY/REV"
+    up.delayParam = dv;
+    up.decayParam = cv;
+    up.levelParam = lv;
+    userPresets.push_back(up);
+
+    const int number = 99 + (int) userPresets.size();
+    setCurrentPreset(number);
+    return number;
 }
 
-void REV100AudioProcessor::resetPresetToFactory(int n) {
-    edited[(size_t)juce::jlimit(1,99,n)-1] = EditedPreset{};
+bool REV100AudioProcessor::renameUserPreset(int number, const juce::String& name) {
+    const auto n = name.trim().toUpperCase();
+    if (n.isEmpty() || ! isUserPreset(number)) return false;   // fabrycznych nie da sie zmienic
+
+    const int idx = number - 100;
+    if (idx < 0 || idx >= (int) userPresets.size()) return false;
+    userPresets[(size_t) idx].name = n;
+    return true;
+}
+
+// RESET: przywraca USTAWIENIA ZAPISANE w presecie.
+//  - preset fabryczny (1..99)  -> wartosci fabryczne z Presets.h (nie da sie ich nadpisac),
+//  - preset uzytkownika (U..)  -> wartosci ostatnio zapisane w tym slocie.
+void REV100AudioProcessor::resetPreset(int n) {
+    n = juce::jlimit(1, getTotalPresets(), n);
+
     if (n == currentPreset) {
         updatingPreset = true;
         updatePresetKnobs(n);
         updatingPreset = false;
         requestedPreset.store(n);
+        appliedPreset = -1;            // audio thread przeladuje preset od zera
     }
 }
 
@@ -122,14 +220,24 @@ void REV100AudioProcessor::resetPresetToFactory(int n) {
 //  - wartosci galk z atomowych parametrow APVTS,
 //  - bez alokacji (brak juce::String, brak kontenerow).
 void REV100AudioProcessor::loadPresetIntoDSP(int n) {
-    const auto& p = kRev100Presets[(size_t)juce::jlimit(1,99,n)-1];
+    n = juce::jlimit(1, juce::jmax(99, getTotalPresets()), n);
+
+    // preset uzytkownika -> baza jest program fabryczny, z ktorego go zapisano,
+    // wiec brzmienie/tryb (bramka, delay, modulacja) zostaje taki jak przy zapisie
+    int baseNo = n;
+    if (n > 99) {
+        const int idx = n - 100;
+        baseNo = (idx >= 0 && idx < (int) userPresets.size()) ? userPresets[(size_t) idx].base : 1;
+    }
+    baseNo = juce::jlimit(1, 99, baseNo);
+    const auto& p = kRev100Presets[(size_t) baseNo - 1];
 
     Rev100Params rp;
     auto val = [this](const char* id, float def) {
         auto* v = apvts.getRawParameterValue(id);
         return v ? v->load() : def;
     };
-    rp.inputLevel = val("inputLevel", 0.8f);
+    rp.inputLevel = val("inputLevel", 1.0f);
     rp.mixBalance = val("mixBalance", 0.35f);
     rp.delayParam = val("delayParam", p.delayParam);
     rp.decayParam = val("decayParam", p.decayParam);
@@ -147,10 +255,10 @@ void REV100AudioProcessor::loadPresetIntoDSP(int n) {
     rp.width = p.width;
 
     // kategorie wynikaja wprost z numeru programu (bez parsowania stringow)
-    rp.isGate     = (n >= 41 && n <= 50);
-    rp.isDelay    = (n >= 51 && n <= 60);
-    rp.isDelayRev = (n >= 61 && n <= 70);
-    rp.isModRev   = (n >= 71);
+    rp.isGate     = (baseNo >= 41 && baseNo <= 50);
+    rp.isDelay    = (baseNo >= 51 && baseNo <= 60);
+    rp.isDelayRev = (baseNo >= 61 && baseNo <= 70);
+    rp.isModRev   = (baseNo >= 71);
 
     dsp.setParams(rp);
 }
@@ -237,12 +345,14 @@ void REV100AudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
     auto tree = apvts.copyState();
     if (!tree.isValid()) return;
 
-    for (int i = 0; i < 99; ++i) if (edited[i].edited) {
-        juce::ValueTree child("EditedPreset");
-        child.setProperty("n", i+1, nullptr);
-        child.setProperty("d", edited[i].delayParam, nullptr);
-        child.setProperty("c", edited[i].decayParam, nullptr);
-        child.setProperty("l", edited[i].levelParam, nullptr);
+    // presety uzytkownika (kolejnosc = kolejnosc na liscie)
+    for (const auto& up : userPresets) {
+        juce::ValueTree child("UserPreset");
+        child.setProperty("name", up.name, nullptr);
+        child.setProperty("base", up.base, nullptr);
+        child.setProperty("d", up.delayParam, nullptr);
+        child.setProperty("c", up.decayParam, nullptr);
+        child.setProperty("l", up.levelParam, nullptr);
         tree.addChild(child, -1, nullptr);
     }
     tree.writeToStream(stream);
@@ -253,19 +363,21 @@ void REV100AudioProcessor::setStateInformation(const void* data, int sizeInBytes
     if (!state.isValid()) return;
 
     apvts.replaceState(state);
+
+    userPresets.clear();
     for (int i = 0; i < state.getNumChildren(); ++i) {
         auto child = state.getChild(i);
-        if (!child.hasType("EditedPreset")) continue;
-        const int n = (int)child.getProperty("n", 0);
-        if (n >= 1 && n <= 99) {
-            edited[n-1].edited = true;
-            edited[n-1].delayParam = (float)child.getProperty("d", 0.3);
-            edited[n-1].decayParam = (float)child.getProperty("c", 0.5);
-            edited[n-1].levelParam = (float)child.getProperty("l", 0.6);
-        }
+        if (!child.hasType("UserPreset")) continue;
+        UserPreset up;
+        up.name = child.getProperty("name", "USER PRESET").toString();
+        up.base = juce::jlimit(1, 99, (int) child.getProperty("base", 1));
+        up.delayParam = (float) child.getProperty("d", 0.3);
+        up.decayParam = (float) child.getProperty("c", 0.5);
+        up.levelParam = (float) child.getProperty("l", 0.6);
+        userPresets.push_back(up);
     }
 
-    currentPreset = juce::jlimit(1, 99, (int)apvts.getRawParameterValue("presetNumber")->load());
+    currentPreset = juce::jlimit(1, getTotalPresets(), (int)apvts.getRawParameterValue("presetNumber")->load());
     requestedPreset.store(currentPreset);
     appliedPreset = -1; // wymus ponowne zaladowanie w processBlock
 }
