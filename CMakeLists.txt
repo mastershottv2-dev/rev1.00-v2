@@ -16,7 +16,6 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(JUCE)
 
 juce_add_plugin(REV100_VST
-    PLUGIN_MANUFACTURER_NAME "REV100 Emulation"
     PLUGIN_NAME "REV100"
     COMPANY_NAME "REV100 Emulation"
     PLUGIN_CODE Rev1
@@ -90,14 +89,24 @@ target_compile_definitions(REV100_VST PUBLIC
 # Domyslnie WYLACZONE - na GitHub Actions nie ma uprawnien do Program Files.
 option(REV100_COPY_TO_VST3_DIR "Kopiuj REV100.vst3 do C:/Program Files/Common Files/VST3" OFF)
 if (WIN32 AND REV100_COPY_TO_VST3_DIR)
+    # JUCE trzyma te ustawienia jako wlasciwosci z prefiksem JUCE_
     set_target_properties(REV100_VST PROPERTIES
-        COPY_PLUGIN_AFTER_BUILD TRUE
-        VST3_COPY_DIR "$ENV{ProgramFiles}/Common Files/VST3"
+        JUCE_COPY_PLUGIN_AFTER_BUILD TRUE
+        JUCE_VST3_COPY_DIR "$ENV{ProgramFiles}/Common Files/VST3"
     )
 endif()
 
-juce_link_modules(REV100_VST PUBLIC
-    juce::juce_audio_utils
-    juce::juce_audio_processors
-    juce::juce_gui_basics
+# --- moduly JUCE -----------------------------------------------------------
+# UWAGA: w JUCE nie ma polecenia `juce_link_modules` (blad z pierwszego buildu:
+# "Unknown CMake command juce_link_modules"). Moduly podpina sie zwyklym
+# target_link_libraries na cele interfejsowe juce::*.
+target_link_libraries(REV100_VST
+    PRIVATE
+        juce::juce_audio_utils          # przynosi audio_processors/formats/devices
+        juce::juce_audio_processors
+        juce::juce_gui_basics
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags
 )
