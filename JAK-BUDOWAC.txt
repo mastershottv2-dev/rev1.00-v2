@@ -1,0 +1,19 @@
+REV100 VST3 - paczka NIEZBEDNYCH plikow
+=========================================
+
+Zawartosc:
+  CMakeLists.txt                  konfiguracja JUCE 8.0.4 + BinaryData
+  Source/                         6 plikow: Presets.h, DSP.h, PluginProcessor.*, PluginEditor.*
+  assets/                         34 PNG uzywane przez build (skorka panelu)
+  .github/workflows/              build VST3 na GitHub Actions (tylko recznie, bez Standalone)
+  tests/                          test silnika DSP (99 presetow), opcjonalny dla builda
+
+Jak wgrac:
+  1. Rozpakuj zawartosc tego ZIP-a do katalogu repo (nadpisujac pliki).
+  2. git add -A && git commit -m "REV100 VST3" && git push
+  3. GitHub -> Actions -> "Build REV100 VST3 (Windows)" -> Run workflow
+  4. Po ~10 min w Artifacts: REV100-vst3-windows.zip -> rozpakuj folder REV100.vst3 do
+     C:\Program Files\Common Files\VST3\
+
+Test silnika lokalnie (bez JUCE, ~2 s):
+  g++ -std=c++17 -O2 -I tests/shim -I Source tests/dsp_smoke.cpp -o dsp_smoke && ./dsp_smoke

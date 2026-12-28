@@ -16,6 +16,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(JUCE)
 
 juce_add_plugin(REV100_VST
+    PRODUCT_NAME "REV100"             # nazwa artefaktu: REV100.vst3
     PLUGIN_NAME "REV100"
     COMPANY_NAME "REV100 Emulation"
     PLUGIN_CODE Rev1
