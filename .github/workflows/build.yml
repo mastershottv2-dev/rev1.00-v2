@@ -99,4 +99,3 @@ jobs:
           name: REV100-vst3-windows
           path: REV100-vst3-windows.zip
           if-no-files-found: error
-
