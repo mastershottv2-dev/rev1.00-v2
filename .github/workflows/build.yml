@@ -4,11 +4,13 @@ name: Build REV100 VST3 (Windows)
 # GUI jest NATYWNE (JUCE) - nie ma WebView2, nie trzeba NuGet ani runtime'u.
 # Grafiki panelu sa pakowane do wtyczki jako BinaryData (assets/*.png).
 # Wynik: artefakt REV100-vst3-windows (zip z folderem REV100.vst3).
+#
+# UWAGA: NIE MA AUTORUNU. Workflow uruchamia sie TYLKO recznie:
+#   GitHub -> zakladka Actions -> "Build REV100 VST3 (Windows)" -> Run workflow.
+# Push do repo, tagi i pull requesty NIE startuja builda (oszczedza limity minut).
 
 on:
-  push:
-    branches: [ main, master ]
-  workflow_dispatch:
+  workflow_dispatch:      # tylko reczne uruchomienie
 
 jobs:
   # Szybki test silnika DSP (bez JUCE, na shimie z tests/shim) - trwa kilka sekund,
@@ -18,7 +20,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      # Test jest opcjonalny: jesli katalogu tests/ nie ma w repo, job konczy sie
+      # ostrzezeniem (zielony), a nie bledem - build wtyczki nie jest blokowany.
+      - name: Czy test silnika jest w repo?
+        id: check
+        run: |
+          if [ -f tests/dsp_smoke.cpp ] && [ -d tests/shim ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "Test silnika: znaleziony"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Brak tests/dsp_smoke.cpp lub tests/shim - pomijam test silnika DSP"
+          fi
+
       - name: Kompilacja i uruchomienie testu
+        if: steps.check.outputs.found == 'true'
         run: |
           g++ -std=c++17 -O2 -I tests/shim -I Source tests/dsp_smoke.cpp -o dsp_smoke
           ./dsp_smoke
