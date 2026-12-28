@@ -1,0 +1,70 @@
+name: Build REV100 VST3 (Windows)
+
+# Kompilacja wtyczki VST3 dla Windows na GitHub Actions.
+# GUI jest NATYWNE (JUCE) - nie ma WebView2, nie trzeba NuGet ani runtime'u.
+# Grafiki panelu sa pakowane do wtyczki jako BinaryData (assets/*.png).
+# Wynik: artefakt REV100-vst3-windows (zip z folderem REV100.vst3).
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  # Szybki test silnika DSP (bez JUCE, na shimie z tests/shim) - trwa kilka sekund,
+  # blokuje build, jesli ktorykolwiek z 99 presetow wygeneruje NaN/Inf, DC albo samowzbudzenie.
+  dsp-tests:
+    name: Test silnika DSP (99 presetow)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Kompilacja i uruchomienie testu
+        run: |
+          g++ -std=c++17 -O2 -I tests/shim -I Source tests/dsp_smoke.cpp -o dsp_smoke
+          ./dsp_smoke
+
+  build-windows:
+    needs: dsp-tests
+    name: Windows x64 (VST3 + Standalone)
+    runs-on: windows-latest
+
+    steps:
+      - name: Pobranie repozytorium
+        uses: actions/checkout@v4
+
+      # JUCE 8.0.4 pobierane przez CMake FetchContent - cache przyspiesza kolejne buildy
+      - name: Cache JUCE
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: juce-8.0.4-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
+
+      - name: Konfiguracja CMake (Visual Studio 2022, x64)
+        run: >
+          cmake -B build -G "Visual Studio 17 2022" -A x64
+          -DREV100_COPY_TO_VST3_DIR=OFF
+
+      - name: Kompilacja Release
+        run: cmake --build build --config Release --parallel
+
+      - name: Spakowanie wtyczki do ZIP
+        shell: pwsh
+        run: |
+          $vst3 = "build/REV100_VST_artefacts/Release/VST3/REV100.vst3"
+          if (-not (Test-Path $vst3)) { throw "Nie znaleziono $vst3" }
+          Compress-Archive -Path $vst3 -DestinationPath "REV100-vst3-windows.zip" -Force
+          Get-ChildItem "REV100-vst3-windows.zip" | Select-Object Name, Length
+
+      - name: Artefakt - wtyczka VST3 (zip)
+        uses: actions/upload-artifact@v4
+        with:
+          name: REV100-vst3-windows
+          path: REV100-vst3-windows.zip
+          if-no-files-found: error
+
+      - name: Artefakt - wersja Standalone (exe)
+        uses: actions/upload-artifact@v4
+        with:
+          name: REV100-standalone-windows
+          path: build/REV100_VST_artefacts/Release/Standalone/REV100.exe
+          if-no-files-found: warning
