@@ -75,8 +75,15 @@ juce_add_binary_data(REV100_ASSETS SOURCES
     assets/digit_8.png
     assets/digit_9.png
     assets/digit_dash.png
+    assets/digit_u.png
 )
 target_link_libraries(REV100_VST PRIVATE REV100_ASSETS)
+
+# Zrodla sa w UTF-8 (polskie znaki w UI). MSVC bez /utf-8 traktuje je jako cp1252
+# i psuje polskie znaki oraz escape'y \uXXXX w literach - dlatego wymuszamy UTF-8.
+if (MSVC)
+    target_compile_options(REV100_VST PRIVATE /utf-8)
+endif()
 
 target_compile_definitions(REV100_VST PUBLIC
     JUCE_WEB_BROWSER=0
