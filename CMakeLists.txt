@@ -21,7 +21,7 @@ juce_add_plugin(REV100_VST
     COMPANY_NAME "REV100 Emulation"
     PLUGIN_CODE Rev1
     BUNDLE_ID "com.rev100emulation.rev100"
-    FORMATS VST3 Standalone
+    FORMATS VST3                      # tylko VST3 - bez wersji Standalone
     VST3_CATEGORIES "Fx"
     DESCRIPTION "Yamaha REV100 Digital Reverberator - VST3 emulation, 99 presets, native JUCE GUI + PNG skin, no MIDI"
     IS_SYNTH FALSE
