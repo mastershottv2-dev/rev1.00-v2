@@ -711,3 +711,12 @@ void REV100AudioProcessorEditor::timerCallback()
         list.repaint();
     repaint();
 }
+
+//==============================================================================
+// Fabryka edytora. Definicja MUSI byc w ktoryms pliku .cpp - bez niej linker
+// VST3 zglasza: LNK2001 unresolved external symbol
+// "REV100AudioProcessor::createEditor(void)" (blad z buildu 08:56).
+juce::AudioProcessorEditor* REV100AudioProcessor::createEditor()
+{
+    return new REV100AudioProcessorEditor (*this);
+}
