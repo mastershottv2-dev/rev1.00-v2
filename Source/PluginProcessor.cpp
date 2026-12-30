@@ -12,9 +12,11 @@ REV100AudioProcessor::REV100AudioProcessor()
     // MIDI calkowicie wylaczone: brak szyny MIDI, acceptsMidi()==false,
     // NEEDS_MIDI_INPUT=FALSE w CMake.
     apvts.addParameterListener("presetNumber", this);
-    requestedPreset.store(88);
-    updatePresetKnobs(88);
-    currentPreset = 88;
+    // start = program 01 "Vocal Rev 1" (wartosci galk z tego presetu)
+    constexpr int kStartPreset = 1;
+    requestedPreset.store(kStartPreset);
+    updatePresetKnobs(kStartPreset);
+    currentPreset = kStartPreset;
 }
 
 REV100AudioProcessor::~REV100AudioProcessor() {
@@ -40,22 +42,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout REV100AudioProcessor::create
 
 // ---------------------------------------------------------------- presety
 
-// skrot trybu dokladnie jak w legendzie na panelu
-juce::String REV100AudioProcessor::categoryTag (int factoryNumber) {
-    const int n = juce::jlimit(1, 99, factoryNumber);
-    if (n <= 20) return "REVERB";
-    if (n <= 40) return "STEREO REV";
-    if (n <= 50) return "GATE REV";
-    if (n <= 60) return "DELAY";
-    if (n <= 70) return "DLY/REV";
-    return "MOD/REV";
-}
-
-// domyslna nazwa przy zapisie: "USER <TRYB>" (np. USER DLY/REV)
-juce::String REV100AudioProcessor::defaultUserName (int factoryNumber) {
-    return "USER " + categoryTag (factoryNumber);
-}
-
 juce::String REV100AudioProcessor::presetLabel(int number) {
     if (number > 99) return "U" + juce::String(number - 99);
     return juce::String(juce::jlimit(1, 99, number)).paddedLeft('0', 2);
@@ -79,13 +65,10 @@ juce::String REV100AudioProcessor::getPresetDisplayName(int number) const {
 }
 
 Rev100Preset REV100AudioProcessor::getEffectivePreset(int n) const {
-    // preset uzytkownika: baza = program fabryczny, z ktorego go zapisano (tryb!),
-    // a wartosci galk z zapisanego slotu
+    // preset uzytkownika: baza = program 1 (zwykly REVERB), wartosci z zapisanego slotu
     if (isUserPreset(n)) {
+        Rev100Preset p = kRev100Presets[0];
         const int idx = n - 100;
-        const int baseNo = (idx >= 0 && idx < (int) userPresets.size())
-                             ? userPresets[(size_t) idx].base : 1;
-        Rev100Preset p = kRev100Presets[(size_t) juce::jlimit(1, 99, baseNo) - 1];
         if (idx >= 0 && idx < (int) userPresets.size()) {
             p.number = n;
             p.delayParam = userPresets[(size_t) idx].delayParam;
@@ -151,8 +134,8 @@ void REV100AudioProcessor::parameterChanged(const juce::String& parameterID, flo
 // STORE / + SAVE PRESET: zapisuje USTAWIENIA GALEK jako preset UZYTKOWNIKA.
 // Presety fabryczne (1..99) NIGDY nie sa nadpisywane:
 //  - gdy biezacy preset jest uzytkownika (U1..U99) -> aktualizuje TEN slot,
-//  - gdy biezacy preset jest fabryczny            -> tworzy nowy slot z nazwa "USER <TRYB>"
-//    (np. USER DLY/REV) i zapamietuje tryb, z ktorego zapisano.
+//  - gdy biezacy preset jest fabryczny            -> tworzy nowy slot, ktorego domyslna
+//    nazwa to nazwa tego presetu fabrycznego (np. zapis z "Vocal Rev 1" -> "VOCAL REV 1").
 // Zwraca numer slotu (0 = limit 99 osiagniety).
 int REV100AudioProcessor::saveUserPreset() {
     auto val = [this] (const char* id, float def) {
@@ -178,8 +161,10 @@ int REV100AudioProcessor::saveUserPreset() {
         return 0;                        // limit U1..U99 osiagniety
 
     UserPreset up;                       // nowy slot z biezacymi ustawieniami galk
-    up.base = currentPreset;             // tryb = program fabryczny, z ktorego zapisujemy
-    up.name = defaultUserName (up.base); // np. "USER DLY/REV"
+    // domyslna nazwa = nazwa presetu fabrycznego, z ktorego zapisujemy (np. VOCAL REV 1),
+    // zeby od razu bylo wiadomo, na czym preset powstal
+    up.name = juce::String (kRev100Presets[(size_t) juce::jlimit (1, 99, currentPreset) - 1].name)
+                  .toUpperCase();
     up.delayParam = dv;
     up.decayParam = cv;
     up.levelParam = lv;
@@ -222,15 +207,10 @@ void REV100AudioProcessor::resetPreset(int n) {
 void REV100AudioProcessor::loadPresetIntoDSP(int n) {
     n = juce::jlimit(1, juce::jmax(99, getTotalPresets()), n);
 
-    // preset uzytkownika -> baza jest program fabryczny, z ktorego go zapisano,
-    // wiec brzmienie/tryb (bramka, delay, modulacja) zostaje taki jak przy zapisie
-    int baseNo = n;
-    if (n > 99) {
-        const int idx = n - 100;
-        baseNo = (idx >= 0 && idx < (int) userPresets.size()) ? userPresets[(size_t) idx].base : 1;
-    }
-    baseNo = juce::jlimit(1, 99, baseNo);
-    const auto& p = kRev100Presets[(size_t) baseNo - 1];
+    // preset uzytkownika -> baza jest program 1 (zwykly REVERB), bez bramki/delay/modulacji
+    static const Rev100Preset userBase = kRev100Presets[0];
+    const bool user = (n > 99);
+    const auto& p = user ? userBase : kRev100Presets[(size_t) n - 1];
 
     Rev100Params rp;
     auto val = [this](const char* id, float def) {
@@ -255,10 +235,10 @@ void REV100AudioProcessor::loadPresetIntoDSP(int n) {
     rp.width = p.width;
 
     // kategorie wynikaja wprost z numeru programu (bez parsowania stringow)
-    rp.isGate     = (baseNo >= 41 && baseNo <= 50);
-    rp.isDelay    = (baseNo >= 51 && baseNo <= 60);
-    rp.isDelayRev = (baseNo >= 61 && baseNo <= 70);
-    rp.isModRev   = (baseNo >= 71);
+    rp.isGate     = ! user && (n >= 41 && n <= 50);
+    rp.isDelay    = ! user && (n >= 51 && n <= 60);
+    rp.isDelayRev = ! user && (n >= 61 && n <= 70);
+    rp.isModRev   = ! user && (n >= 71);
 
     dsp.setParams(rp);
 }
@@ -349,7 +329,6 @@ void REV100AudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
     for (const auto& up : userPresets) {
         juce::ValueTree child("UserPreset");
         child.setProperty("name", up.name, nullptr);
-        child.setProperty("base", up.base, nullptr);
         child.setProperty("d", up.delayParam, nullptr);
         child.setProperty("c", up.decayParam, nullptr);
         child.setProperty("l", up.levelParam, nullptr);
@@ -370,7 +349,6 @@ void REV100AudioProcessor::setStateInformation(const void* data, int sizeInBytes
         if (!child.hasType("UserPreset")) continue;
         UserPreset up;
         up.name = child.getProperty("name", "USER PRESET").toString();
-        up.base = juce::jlimit(1, 99, (int) child.getProperty("base", 1));
         up.delayParam = (float) child.getProperty("d", 0.3);
         up.decayParam = (float) child.getProperty("c", 0.5);
         up.levelParam = (float) child.getProperty("l", 0.6);

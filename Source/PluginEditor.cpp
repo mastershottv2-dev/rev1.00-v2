@@ -339,9 +339,9 @@ void REV100AudioProcessorEditor::paintPanel (juce::Graphics& g, bool)
     centred (u8"MIX BALANCE", kMix.getCentreX(), kCaptionY, 108.0f, 8.6f, kInkSoft, true, 0.08f);
 
     // --- PEAK L / R: miernik z silnika (peakL/peakR, atak natychmiastowy, opadanie ~350 ms)
-    //     nad galka MIX, nad prawa galka nie ma juz miejsca (tam jest pas)
+    //     rowno pomiedzy galkami INPUT LEVEL i MIX BALANCE (jak na oryginalnym panelu)
     {
-        const float cx = kMix.getCentreX();
+        const float cx = (kInput.getCentreX() + kMix.getCentreX()) * 0.5f;
         centred ("PEAK", cx, 20.0f, 60.0f, 6.8f, kInkDim, true, 0.12f);
 
         const float lvlL = proc.peakL.load();
@@ -482,8 +482,10 @@ void REV100AudioProcessorEditor::paintDock (juce::Graphics& g)
     box (kDockArrows);
     g.setColour (kBoxLine);
     aaFill ({ kDockArrows.getX() + 31.0f, kDockArrows.getY() + 8.0f, 1.0f, kDockArrows.getHeight() - 16.0f });
-    drawTriangle (g, kDockArrows.withWidth (31.0f), 2, kInk);
-    drawTriangle (g, kDockArrows.withTrimmedLeft (32.0f), 3, kInk);
+    // trojkaty wielkosci dawnych glyphow (~9 px), wysrodkowane w polowkach przycisku
+    const float arrCy = kDockArrows.getCentreY();
+    drawTriangle (g, { kDockArrows.getX() + 15.5f - 4.5f, arrCy - 4.5f, 9.0f, 9.0f }, 2, kInk);
+    drawTriangle (g, { kDockArrows.getX() + 47.5f - 4.5f, arrCy - 4.5f, 9.0f, 9.0f }, 3, kInk);
 
     // + SAVE PRESET — zapisuje ustawienia galk jako preset UZYTKOWNIKA (niebieski)
     g.setGradientFill (juce::ColourGradient (
@@ -549,6 +551,7 @@ void REV100AudioProcessorEditor::setListMode (ListMode mode)
 // Presety fabryczne pozostaja nietkniete - zapis zawsze trafia do slotu U..
 void REV100AudioProcessorEditor::saveUserPresetFromKnobs()
 {
+    const int before = proc.getNumUserPresets();
     const int number = proc.saveUserPreset();
 
     if (number == 0)
@@ -566,6 +569,11 @@ void REV100AudioProcessorEditor::saveUserPresetFromKnobs()
     selectCurrentRow();
     list.repaint();
     repaint();
+
+    // nowy slot dostaje domyslna nazwe od presetu fabrycznego, na ktorym powstal -
+    // od razu otwieramy okno, zeby ja przyjac (Enter) albo dopisac / zmienic
+    if (proc.getNumUserPresets() > before)
+        savePresetDialog();
 }
 
 void REV100AudioProcessorEditor::step (int delta)
@@ -701,9 +709,10 @@ void REV100AudioProcessorEditor::savePresetDialog()
     }
 
     auto* aw = new juce::AlertWindow (juce::String::fromUTF8 (u8"Nazwa presetu użytkownika"),
-                                      juce::String::fromUTF8 (u8"Podaj nazwę presetu:"),
+                                      juce::String::fromUTF8 (u8"Nazwa pochodzi od presetu bazowego — "
+                                                                     u8"możesz ją dopisać lub zmienić:"),
                                       juce::MessageBoxIconType::NoIcon);
-    aw->addTextEditor ("name", proc.getUserPresetName (n).toLowerCase(), juce::String::fromUTF8 (u8"Nazwa"));
+    aw->addTextEditor ("name", proc.getUserPresetName (n), juce::String::fromUTF8 (u8"Nazwa"));
     aw->addButton (juce::String::fromUTF8 (u8"Zapisz"), 1, juce::KeyPress (juce::KeyPress::returnKey));
     aw->addButton (juce::String::fromUTF8 (u8"Anuluj"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
 
