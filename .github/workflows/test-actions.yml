@@ -1,0 +1,31 @@
+name: Test runnerow (diagnostyka)
+
+# Maly workflow diagnostyczny - NIE buduje wtyczki.
+# Cel: sprawdzic, czy kolejka blokuje tylko Windows, czy cale Actions.
+# Uruchom recznie: Actions -> "Test runnerow (diagnostyka)" -> Run workflow.
+# Wynik:
+#  - "ubuntu" zielony w kilka sekund, a "windows" wisi -> brak maszyn Windows (pula),
+#  - oba wisia w Queued -> ograniczenie konta/repo (Actions settings, flaga konta).
+
+on:
+  workflow_dispatch:
+
+jobs:
+  ubuntu:
+    name: ubuntu (echo)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Echo
+        run: |
+          echo "runner ubuntu dziala"
+          uname -a
+
+  windows:
+    name: windows (echo)
+    runs-on: windows-2022
+    steps:
+      - name: Echo
+        shell: pwsh
+        run: |
+          Write-Host "runner windows dziala"
+          [System.Environment]::OSVersion.VersionString
