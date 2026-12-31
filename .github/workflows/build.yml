@@ -17,7 +17,7 @@ on:
 jobs:
   build-windows:
     name: Windows x64 (VST3)
-    runs-on: windows-2022
+    runs-on: windows-latest
 
     steps:
       - name: Pobranie repozytorium
@@ -30,16 +30,17 @@ jobs:
           path: build/_deps
           key: juce-8.0.4-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
 
-      # Runner: windows-2022 (Windows Server 2022) - duza, stabilna pula maszyn,
-      # w przeciwienstwie do windows-latest, na ktorym potrafi brakowac runnerow.
-      # Obraz ma Visual Studio 2022; 2019 zostaje jako awaryjny fallback.
+      # Runner windows-latest to teraz Windows Server 2025 z Visual Studio 2026
+      # (wczesniej 2022). Zamiast wpisywac generator na sztywno - probujemy od
+      # najnowszego; pierwszy, ktory istnieje na obrazie, wygrywa.
+      # Nowy Visual Studio w przyszlosci = dopisz generator na poczatku listy.
       - name: Konfiguracja CMake (auto-wybor generatora VS, x64)
         shell: pwsh
         run: |
           cmake --version
           $candidates = @(
-            "Visual Studio 17 2022",
-            "Visual Studio 16 2019"
+            "Visual Studio 18 2026",
+            "Visual Studio 17 2022"
           )
           $done = $false
           foreach ($g in $candidates) {
@@ -77,3 +78,4 @@ jobs:
           name: REV100-vst3-windows
           path: REV100-vst3-windows.zip
           if-no-files-found: error
+
