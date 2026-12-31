@@ -35,6 +35,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout REV100AudioProcessor::create
     // 1..99 = programy fabryczne, 100..198 = presety uzytkownika (U1..U99)
     params.push_back(std::make_unique<AudioParameterInt>(ParameterID("presetNumber",1), "PROGRAM", 1, kMaxPreset, 1));
     params.push_back(std::make_unique<AudioParameterBool>(ParameterID("bypass",1), "BYPASS", false));
+    // prog bramki GATE REVERB (dBFS) - edytowalny z panelu (niebieska belka) i z automacji DAW
+    params.push_back(std::make_unique<AudioParameterFloat>(ParameterID("gateThresh",1), "GATE THRESHOLD",
+        juce::NormalisableRange<float>(-42.0f, -6.0f, 0.5f), -30.0f));
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
     for (auto& prm : params) layout.add (std::move (prm));
     return layout;
@@ -74,6 +77,7 @@ Rev100Preset REV100AudioProcessor::getEffectivePreset(int n) const {
             p.delayParam = userPresets[(size_t) idx].delayParam;
             p.decayParam = userPresets[(size_t) idx].decayParam;
             p.levelParam = userPresets[(size_t) idx].levelParam;
+            p.gate = rev100GateParamFromDb (userPresets[(size_t) idx].gateThreshDb);
         }
         return p;
     }
@@ -92,6 +96,16 @@ float REV100AudioProcessor::getKnobValue(const char* id) const {
     return v ? v->load() : 0.f;
 }
 
+float REV100AudioProcessor::getGateThreshDb() const {
+    return getKnobValue("gateThresh");
+}
+
+void REV100AudioProcessor::setGateThreshDb(float db) {
+    if (auto* pr = apvts.getParameter("gateThresh"))
+        pr->setValueNotifyingHost(apvts.getParameterRange("gateThresh")
+                                      .convertTo0to1(juce::jlimit(-42.0f, -6.0f, db)));
+}
+
 // ustawia galki DELAY/DECAY/LEVEL wartosciami presetu (bez zmiany samego presetu)
 void REV100AudioProcessor::updatePresetKnobs(int n) {
     const auto p = getEffectivePreset(n);
@@ -102,6 +116,7 @@ void REV100AudioProcessor::updatePresetKnobs(int n) {
     setParam("delayParam", p.delayParam);
     setParam("decayParam", p.decayParam);
     setParam("levelParam", p.levelParam);
+    setParam("gateThresh", rev100GateDbFromParam(p.gate));   // prog bramki z presetu
 }
 
 void REV100AudioProcessor::setCurrentPreset(int n) {
@@ -145,6 +160,7 @@ int REV100AudioProcessor::saveUserPreset() {
     const float dv = val("delayParam", 0.3f);
     const float cv = val("decayParam", 0.5f);
     const float lv = val("levelParam", 0.6f);
+    const float gv = val("gateThresh", -30.0f);
 
     if (isUserPreset(currentPreset)) {
         const int idx = currentPreset - 100;
@@ -152,6 +168,7 @@ int REV100AudioProcessor::saveUserPreset() {
             userPresets[(size_t) idx].delayParam = dv;
             userPresets[(size_t) idx].decayParam = cv;
             userPresets[(size_t) idx].levelParam = lv;
+            userPresets[(size_t) idx].gateThreshDb = gv;
             requestedPreset.store(currentPreset);
             return currentPreset;
         }
@@ -168,6 +185,7 @@ int REV100AudioProcessor::saveUserPreset() {
     up.delayParam = dv;
     up.decayParam = cv;
     up.levelParam = lv;
+    up.gateThreshDb = gv;
     userPresets.push_back(up);
 
     const int number = 99 + (int) userPresets.size();
@@ -226,6 +244,7 @@ void REV100AudioProcessor::loadPresetIntoDSP(int n) {
     rp.reverbTime = p.reverbTime;
     rp.damping = p.damping;
     rp.gate = p.gate;
+    rp.gateThreshDb = val("gateThresh", rev100GateDbFromParam(p.gate));
     rp.feedback = p.feedback;
     rp.delayMs = p.delayMs;
     rp.modDepth = p.modDepth;
@@ -332,6 +351,7 @@ void REV100AudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
         child.setProperty("d", up.delayParam, nullptr);
         child.setProperty("c", up.decayParam, nullptr);
         child.setProperty("l", up.levelParam, nullptr);
+        child.setProperty("gt", up.gateThreshDb, nullptr);
         tree.addChild(child, -1, nullptr);
     }
     tree.writeToStream(stream);
@@ -352,6 +372,7 @@ void REV100AudioProcessor::setStateInformation(const void* data, int sizeInBytes
         up.delayParam = (float) child.getProperty("d", 0.3);
         up.decayParam = (float) child.getProperty("c", 0.5);
         up.levelParam = (float) child.getProperty("l", 0.6);
+        up.gateThreshDb = (float) child.getProperty("gt", -30.0);   // stare projekty: -30 dB
         userPresets.push_back(up);
     }
 

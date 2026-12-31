@@ -8,6 +8,10 @@
 #include <array>
 #include <vector>
 
+// mapowanie: parametr presetu 0..1 <-> prog bramki w dBFS (szeroki zakres -42..-6 dB)
+inline float rev100GateDbFromParam (float g)  { return -42.0f + juce::jlimit (0.0f, 1.0f, g) * 36.0f; }
+inline float rev100GateParamFromDb (float db) { return juce::jlimit (0.0f, 1.0f, (db + 42.0f) / 36.0f); }
+
 struct Rev100Params {
     float inputLevel = 0.8f;   // INPUT LEVEL
     float mixBalance = 0.35f;  // MIX BALANCE 0 = dry, 1 = wet
@@ -16,6 +20,7 @@ struct Rev100Params {
     float levelParam = 0.6f;   // galka LEVEL
     // parametry zapisane w presecie
     float preDelayMs = 20.f, reverbTime = 2.f, damping = 0.4f, gate = 0.3f;
+    float gateThreshDb = -30.f;  // prog bramki GATE REVERB w dBFS (-42..-6)
     float feedback = 0.35f, delayMs = 250.f, modDepth = 0.4f, modSpeed = 0.4f;
     int modType = 0;   // 0 brak, 1 flange, 2 chorus, 3 symphonic, 4 tremolo, 5 pan
     int delayMode = 0; // 0 stereo, 1 ping-pong, 2 triplet, 3 mono, 4 doubler
@@ -95,6 +100,11 @@ public:
 
         const bool useReverb = !(params.isDelay && !params.isDelayRev && !params.isModRev);
 
+        // prog bramki: dBFS -> amplituda; histereza 3 dB (otwarcie wyzej niz zamkniecie)
+        const float thrOpen  = juce::jlimit (0.0005f, 0.5f, std::pow (10.0f, params.gateThreshDb * 0.05f));
+        const float thrClose = thrOpen * 0.7079f;      // -3 dB
+
+
         for (int i = 0; i < n; ++i) {
             inSm  += (params.inputLevel - inSm)  * kSmooth;
             fbSm  += (fbComb           - fbSm)   * kSmooth;
@@ -163,14 +173,14 @@ public:
                 gainR = 1.f - juce::jmax(0.f, -p);
             }
 
-            // --- bramka (GATE REVERB) ---
+            // --- bramka (GATE REVERB) z histereza 3 dB ---
             if (params.isGate) {
                 const float lvl = std::abs(mono);
-                inputEnv += (lvl - inputEnv) * 0.02f;   // sledzenie poziomu wejscia
-                const float thr = juce::jlimit(0.001f, 0.4f, params.gate * 0.05f + 0.001f);
-                const float target = inputEnv > thr ? 1.f : 0.f;
-                const float coeff = target > gateGain ? 0.06f : 0.0015f;
-                gateGain += (target - gateGain) * coeff;
+                inputEnv += (lvl - inputEnv) * 0.02f;   // sledzenie poziomu wejscia (~1 ms)
+                // histereza: zamknieta otwiera sie powyzej thrOpen, otwarta zamyka ponizej thrClose
+                const bool open = (gateGain > 0.5f) ? (inputEnv > thrClose) : (inputEnv > thrOpen);
+                const float coeff = open ? 0.06f : 0.0015f;
+                gateGain += ((open ? 1.f : 0.f) - gateGain) * coeff;
             }
 
             // --- skladanie sygnalu ---

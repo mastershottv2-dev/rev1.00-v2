@@ -65,16 +65,14 @@ public:
     juce::String getUserPresetName(int number) const;         // number 100..
     bool renameUserPreset(int number, const juce::String& name);   // tylko presety uzytkownika
     juce::String getPresetDisplayName(int number) const;      // nazwa do GUI (preset uzytkownika / fabryczna)
-
-    // skrot trybu dla numeru programu: 1-20 REVERB, 21-40 STEREO REV, 41-50 GATE REV,
-    // 51-60 DELAY, 61-70 DLY/REV, 71-99 MOD/REV  (tak jak legenda na panelu)
-    static juce::String categoryTag (int factoryNumber);
-    // domyslna nazwa presetu uzytkownika zapisywanego z programu factoryNumber
-    static juce::String defaultUserName (int factoryNumber);
     static juce::String presetLabel(int number);              // "07" dla fabrycznych, "U1" dla uzytkownika
 
     // podglad parametrow dla GUI (watki message)
     float getKnobValue(const char* id) const;
+
+    // prog bramki GATE REVERB (dBFS) - ustawiany z niebieskiej belki w panelu
+    float getGateThreshDb() const;
+    void  setGateThreshDb(float db);
 
     // BYPASS jako parametr (automatyzowalny w DAW)
     bool isBypassed() const {
@@ -88,12 +86,9 @@ public:
 
 private:
     // presety uzytkownika - WYLACZNIE watek message (audio czyta tylko parametry APVTS)
-    struct UserPreset
-    {
-        juce::String name;                 // np. "USER DLY/REV"
-        int   base = 1;                    // program fabryczny, z ktorego zapisano (1..99) - TRYB pracy
-        float delayParam = 0.3f, decayParam = 0.5f, levelParam = 0.6f;
-    };
+    struct UserPreset { juce::String name;
+                        float delayParam = 0.3f, decayParam = 0.5f, levelParam = 0.6f;
+                        float gateThreshDb = -30.0f; };   // prog bramki GATE REVERB (dBFS)
     std::vector<UserPreset> userPresets;
 
     int currentPreset = 1;                                    // watek message (GUI)

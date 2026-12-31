@@ -25,6 +25,10 @@ namespace
     const juce::Rectangle<float> kLegend { 448.0f,  40.0f,132.0f, 81.0f };
     const juce::Rectangle<float> kMark   { 186.0f,  51.0f,140.0f, 22.8f };  // logo REV1.00 + podpis
     const juce::Rectangle<float> kBand   { 292.0f, 133.0f,674.0f, 24.0f };
+    // niebieska belka: 6 kategorii programow (klik = pierwszy preset kategorii)
+    const juce::Rectangle<float> kCats   { 356.0f, 134.0f,360.0f, 22.0f };   // 6 x 60 px
+    // regulator progu bramki GATE REVERB (tylko programy 41-50)
+    const juce::Rectangle<float> kThr    { 726.0f, 134.0f,158.0f, 22.0f };
     const juce::Rectangle<float> kStrip  { 292.0f,  19.0f,674.0f,  4.0f };  // do konca pasa, nad opisami
     const juce::Rectangle<float> kPower  { 930.0f,  56.0f, 28.0f, 28.0f };  // srodek (944, 70)
 
@@ -165,6 +169,10 @@ void REV100AudioProcessorEditor::layoutHits()
     add (kLevel,  "level");
     add (kScreen, "screen");
     add (kBand,   "band");
+    for (int i = 0; i < 6; ++i)
+        add (kCats.translated ((float) i * 60.0f, 0.0f).withWidth (60.0f), "cat" + juce::String (i + 1));
+    add (juce::Rectangle<float> { kThr.getX(), kThr.getY(), 20.0f, kThr.getHeight() }, "thrDown");
+    add (juce::Rectangle<float> { kThr.getRight() - 20.0f, kThr.getY(), 20.0f, kThr.getHeight() }, "thrUp");
     add (kPgmUp,  "pgmUp");
     add (kPgmDn,  "pgmDown");
     add (kStore,  "store");
@@ -398,8 +406,67 @@ void REV100AudioProcessorEditor::paintPanel (juce::Graphics& g, bool)
               juce::Justification::centredLeft, true, 0.12f);
     // trojkat rysowany wektorowo (zadnych znakow Unicode - patrz drawTriangle)
     drawTriangle (g, { 341.0f, 140.0f, 7.5f, 7.5f }, 0, juce::Colour (0xffeef1ff));   // INT ▲
-    drawText (g, u8"PROGRAM SELECT", kBand, 10.2f, juce::Colour (0xffeef1ff),
-              juce::Justification::centred, true, 0.22f);
+    // --- aktywna lista kategorii: klik = pierwszy preset danej grupy (REVERB 01, STEREO 21, ...)
+    {
+        static const char* catNames[6] = { "REVERB", "STEREO", "GATE", "DELAY", "DLY/REV", "MOD/REV" };
+        const int cur = proc.getCurrentPreset();
+        int active = 0;
+        if (cur >= 71)      active = 5;
+        else if (cur >= 61) active = 4;
+        else if (cur >= 51) active = 3;
+        else if (cur >= 41) active = 2;
+        else if (cur >= 21) active = 1;
+
+        for (int i = 0; i < 6; ++i)
+        {
+            const auto cell = kCats.translated ((float) i * 60.0f, 0.0f).withWidth (60.0f);
+            const bool on = (i == active) && ! proc.isUserPreset (cur);
+            if (hoverId == "cat" + juce::String (i + 1))       // podswietlenie pod kursorem
+            {
+                g.setColour (juce::Colours::white.withAlpha (0.14f));
+                g.fillRoundedRectangle (cell.reduced (3.0f, 3.0f), 3.0f);
+            }
+            drawText (g, catNames[i], cell, on ? 9.0f : 8.6f,
+                      on ? juce::Colour (0xffffffff) : juce::Colour (0xffb9c4e6),
+                      juce::Justification::centred, on, 0.10f);
+            if (on)   // podkreslenie aktywnej kategorii (rounded = z antyaliasingiem)
+            {
+                g.setColour (juce::Colour (0xffffffff));
+                g.fillRoundedRectangle ({ cell.getX() + 8.0f, cell.getBottom() - 5.0f,
+                                          cell.getWidth() - 16.0f, 1.5f }, 0.75f);
+            }
+        }
+
+        // --- THRESHOLD bramki: tylko dla programow GATE REVERB (41-50)
+        const bool gatePreset = (cur >= 41 && cur <= 50);
+        if (gatePreset)
+        {
+            g.setColour (juce::Colours::black.withAlpha (0.28f));
+            g.fillRoundedRectangle (kThr, 4.0f);
+            g.setColour (juce::Colour (0x66eef1ff));
+            g.drawRoundedRectangle (kThr, 4.0f, 1.0f);
+
+            if (hoverId == "thrDown" || hoverId == "thrUp")     // podswietlenie strefy -/+
+            {
+                const bool dn = (hoverId == "thrDown");
+                g.setColour (juce::Colours::white.withAlpha (0.20f));
+                g.fillRoundedRectangle (dn ? juce::Rectangle<float> { kThr.getX() + 2.0f, kThr.getY() + 2.0f, 20.0f, kThr.getHeight() - 4.0f }
+                                           : juce::Rectangle<float> { kThr.getRight() - 22.0f, kThr.getY() + 2.0f, 20.0f, kThr.getHeight() - 4.0f }, 3.0f);
+            }
+
+            drawTriangle (g, { kThr.getX() + 6.0f, kThr.getCentreY() - 3.5f, 7.0f, 7.0f }, 2,
+                          juce::Colour (0xffeef1ff));                       // ◀ -1 dB
+            drawTriangle (g, { kThr.getRight() - 13.0f, kThr.getCentreY() - 3.5f, 7.0f, 7.0f }, 3,
+                          juce::Colour (0xffeef1ff));                       // ▶ +1 dB
+
+            drawText (g, "THR", kThr.withTrimmedLeft (16.0f).withWidth (34.0f), 8.6f,
+                      juce::Colour (0xffb9c4e6), juce::Justification::centredLeft, true, 0.08f);
+            drawText (g, juce::String (proc.getGateThreshDb(), 1) + " dB",
+                      kThr.withTrimmedLeft (46.0f).withTrimmedRight (16.0f), 9.0f,
+                      juce::Colour (0xffffffff), juce::Justification::centred, true, 0.06f);
+        }
+    }
+
     drawText (g, u8"BYPASS", kBand.withTrimmedRight (26.0f), 10.2f, juce::Colour (0xffeef1ff),
               juce::Justification::centredRight, true, 0.12f);
 }
@@ -582,6 +649,17 @@ void REV100AudioProcessorEditor::step (int delta)
 }
 
 //==============================================================================
+void REV100AudioProcessorEditor::mouseMove (const juce::MouseEvent& e)
+{
+    const auto id = hitTestDesign (toDesign (e.getPosition()));
+    if (id != hoverId) { hoverId = id; repaint(); }
+}
+
+void REV100AudioProcessorEditor::mouseExit (const juce::MouseEvent&)
+{
+    if (hoverId.isNotEmpty()) { hoverId.clear(); repaint(); }
+}
+
 void REV100AudioProcessorEditor::mouseDown (const juce::MouseEvent& e)
 {
     const auto p = toDesign (e.getPosition());
@@ -612,6 +690,28 @@ void REV100AudioProcessorEditor::mouseDown (const juce::MouseEvent& e)
     else if (id == "save")
     {
         saveUserPresetFromKnobs();          // + SAVE PRESET (nowa pozycja w doku)
+    }
+    else if (id.startsWith ("cat"))          // kategorie na niebieskiej belce
+    {
+        static const int firstOfCat[6] = { 1, 21, 41, 51, 61, 71 };
+        const int c = juce::jlimit (1, 6, id.substring (3).getIntValue());
+        if (listMode != ListMode::factory)
+            setListMode (ListMode::factory);
+        setPreset (firstOfCat[c - 1]);       // domyslnie pierwszy preset z danej listy
+        list.updateContent();
+        selectCurrentRow();
+        list.repaint();
+        repaint();
+    }
+    else if (id == "thrDown")                // prog bramki -1 dB
+    {
+        proc.setGateThreshDb (proc.getGateThreshDb() - 1.0f);
+        repaint();
+    }
+    else if (id == "thrUp")                  // prog bramki +1 dB
+    {
+        proc.setGateThreshDb (proc.getGateThreshDb() + 1.0f);
+        repaint();
     }
     else if (id == "factory")
     {
